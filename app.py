@@ -35,14 +35,22 @@ SHEET_MIME = "application/vnd.google-apps.spreadsheet"
 READABLE = (".csv", ".xlsx", ".xls")
 
 st.set_page_config(page_title=st.secrets.get("REPORT_TITLE", "Meta Creative Report"), layout="wide")
+APP_VERSION = "v3 (password required)"
+st.sidebar.caption(f"App version: {APP_VERSION}")
 
 
 # ---------------------------------------------------------------- google clients
 @st.cache_resource
 def _creds():
+    import json
+
     from google.oauth2.service_account import Credentials
 
-    return Credentials.from_service_account_info(dict(st.secrets["gcp_service_account"]), scopes=SCOPES)
+    if "GCP_SERVICE_ACCOUNT_JSON" in st.secrets:  # raw JSON pasted as-is
+        info = json.loads(st.secrets["GCP_SERVICE_ACCOUNT_JSON"])
+    else:  # TOML table form
+        info = dict(st.secrets["gcp_service_account"])
+    return Credentials.from_service_account_info(info, scopes=SCOPES)
 
 
 @st.cache_resource
@@ -158,6 +166,37 @@ def merge_dedupe(sheet_df: pd.DataFrame, drive_df: pd.DataFrame) -> tuple[pd.Dat
         df[DATE_COLUMN] = pd.to_datetime(df[DATE_COLUMN], errors="coerce").dt.date
     return df, int(dup.sum())
 
+
+# ---------------------------------------------------------------- password gate
+def check_password() -> bool:
+    """Shows a password box until the right password (APP_PASSWORD in Secrets) is entered."""
+    import hmac
+
+    expected = st.secrets.get("APP_PASSWORD")
+    if not expected:  # fail closed: never show data without a password configured
+        st.error(
+            "APP_PASSWORD is not set in Secrets, so the report is locked. Add it at the top of "
+            "Settings → Secrets, save, and reboot the app."
+        )
+        st.caption(f"Secrets keys found: {', '.join(sorted(st.secrets.keys())) or 'none'}")
+        return False
+    if st.session_state.get("authed"):
+        return True
+
+    st.title(st.secrets.get("REPORT_TITLE", "Meta Creative Report"))
+    with st.form("login"):
+        pw = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Log in")
+    if submitted:
+        if hmac.compare_digest(pw.strip(), str(expected).strip()):
+            st.session_state["authed"] = True
+            st.rerun()
+        st.error("Wrong password")
+    return False
+
+
+if not check_password():
+    st.stop()
 
 # ---------------------------------------------------------------- UI
 st.title(st.secrets.get("REPORT_TITLE", "Meta Creative Report"))
