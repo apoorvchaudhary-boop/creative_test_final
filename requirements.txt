@@ -1,0 +1,6 @@
+streamlit>=1.36
+pandas>=2.0
+gspread>=6.0
+google-auth>=2.29
+google-api-python-client>=2.120
+openpyxl>=3.1
